@@ -1,8 +1,8 @@
 # e3d-netdoctor
 
-> A free CLI that captures live network traffic and tells you whether a slowdown
-> is your ISP, your own device, or one flaky destination — with its reasoning
-> shown, not a black-box score. Built especially for AI agents: every command is
+> A free CLI that captures live network traffic, tells you whether a slowdown
+> is your ISP, your own device, or one flaky destination, and flags suspicious
+> traffic — with its reasoning shown, not a black-box score. Built especially for AI agents: every command is
 > one call in, one structured JSON result out.
 
 ## Quickstart (free, local, no account)
@@ -17,10 +17,37 @@ e3d-netdoctor report ./capture.pcap
 `report` prints `{ findings, narrative }` as JSON to stdout by default — no
 prose to re-parse. The verdict is deterministic and rule-based, not another LLM
 call an agent has to trust blindly: always one of `Likely Upstream/ISP`,
-`Likely Local`, or `Likely Destination/Path-Specific`, always with a quotable
+`Likely Local`, or `Likely Destination/Path-Specific` (or `Suspicious traffic`
+when the security detectors find something high-severity), always with a quotable
 rationale ("7 of 8 destinations affected, spanning 3 providers"). It never
 answers "inconclusive." The free `narrative` is a deterministic template
 stitched from the same findings — no AI call, ever, even with an API key set.
+
+## Security indicators (free, same `report` command)
+
+`report` also runs deterministic, rule-based security detectors over the capture
+(no AI call). Findings are under `findings.security.findings[]`, each with
+`detector`, `title`, `severity` (high|medium|low), `confidence` (High|Medium|Low),
+`mitre` (ATT&CK technique IDs), `rationale` and structured `evidence`. If any
+finding is high severity, `findings.verdict.headline` becomes `Suspicious traffic`
+and the original performance verdict is kept at
+`findings.verdict.performanceVerdict`.
+
+Detectors: ARP spoofing, rogue DHCP, LLMNR/NBT-NS poisoning, cleartext credentials
+(FTP/Telnet/HTTP Basic/HTTP password forms), weak TLS (SSL 3.0, TLS 1.0/1.1),
+expired and self-signed certificates, port scans, host sweeps, internal
+SMB/RDP/SSH/WinRM fan-out, blocklist hits, and — low confidence on a short
+capture — beaconing, DNS-tunneling patterns and new destinations vs a baseline.
+
+Flags on `report`: `--blocklist <file>` (one IP or domain per line),
+`--save-baseline <file>`, `--baseline <file>`, `--no-security`. `paid-report`
+runs the detectors too.
+
+Treat findings as indicators worth investigating, not proof of compromise, and
+quote the `confidence` and `rationale` when reporting them. Credential values are
+never recorded, and `--redact` withholds finding details (addresses, domains).
+Only analyze traffic on networks you are authorized to monitor. Reference:
+https://github.com/spacepacket1/e3d-netdoctor/blob/main/docs/security-detectors.md
 
 ## One-shot paid diagnosis, safe to run unattended
 

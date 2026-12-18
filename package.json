@@ -10,7 +10,8 @@
     "bin",
     "src",
     "fixtures",
-    "docs/payment-gate.md"
+    "docs/payment-gate.md",
+    "docs/security-detectors.md"
   ],
   "scripts": {
     "dev": "node --watch ./bin/e3d-netdoctor.js preflight",

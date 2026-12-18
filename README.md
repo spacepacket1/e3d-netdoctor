@@ -9,6 +9,8 @@ is scripted into automation, and it's built especially well for agents: the
 default output is the same structured JSON an agent already reasons over, no
 prose to re-parse and no UI to drive.
 
+It also flags suspicious traffic — scans, ARP/DHCP spoofing, cleartext credentials, weak TLS, LLMNR poisoning and more — with the same shown reasoning (see [Security detectors](#security-detectors)).
+
 No dashboard. No account. No continuous monitoring. Run it, get an answer, move on.
 
 **Free to run locally** (`capture` + `report`, no payment, no account, a
@@ -89,6 +91,9 @@ by hand. netdoctor does, every time, and shows its work.
    answers "inconclusive." With thin data it still picks the closest match and says
    so plainly in the rationale ("only 2 of the required 3 distinct destinations were
    observed"), rather than declining to call it.
+   (That is the *performance* verdict. If the security detectors find something
+   high-severity, the headline becomes **Suspicious traffic** and the performance
+   read is kept alongside it — see [Security detectors](#security-detectors).)
 5. **Writes the report.** `report`/`deliver` (free) build a deterministic,
    template-based executive summary and per-section narrative straight from the
    structured findings — no AI call, ever, even if you have an API key set.
@@ -102,6 +107,42 @@ by hand. netdoctor does, every time, and shows its work.
    pre-provisioned credit key (for automation), or with an E3D Token (wE3D)
    wallet directly (for a human with no e3d account) — see [Paying for a
    report](#paying-for-a-report) below.
+
+## Security detectors
+
+`report` also runs a set of deterministic, rule-based security detectors over the same
+capture and lists what it found under **Security Indicators**, each with severity,
+confidence, a MITRE ATT&CK technique ID where one applies, and the reasoning. If any
+finding is high severity the verdict becomes **Suspicious traffic** (the performance
+read is kept alongside it). These are *indicators worth investigating, not proof of
+compromise* — a 30-second capture only sees what happened during it.
+
+| Detector | Looks for | Confidence on a short capture |
+|---|---|---|
+| ARP spoofing | one IP claimed by several MACs; gratuitous-ARP floods | High |
+| Rogue DHCP | more than one DHCP server answering | High |
+| Cleartext credentials | FTP `PASS`, Telnet, HTTP Basic auth, password form fields | High |
+| Weak / expired / self-signed TLS | SSLv3, TLS 1.0/1.1; expired certificates; self-signed certificates (only when the server sends a single cert) | High / Medium |
+| Port scan / host sweep | one device sending many unanswered SYNs | High–Medium |
+| Lateral-movement fan-out | one internal host reaching many peers on SMB/RDP/SSH/WinRM/MSRPC | High–Medium |
+| LLMNR / NBT-NS poisoning | one host answering many names for many askers | Medium |
+| Blocklist hits | IPs/domains from your own list (`--blocklist file`) | High |
+| Beaconing | regular-interval connections to one external host (needs 5+ intervals) | **Low** |
+| DNS tunneling pattern | many unique high-entropy subdomains; heavy TXT querying; multiple external resolvers | **Low** |
+| New destinations | per-device destinations absent from an earlier capture (`--save-baseline` / `--baseline`) | **Low** |
+
+Full reference — thresholds, MITRE mappings, flags, privacy: [`docs/security-detectors.md`](docs/security-detectors.md).
+
+Deliberately not built: JA3/SNI-mismatch scoring (needs a feed, brittle under TLS 1.3),
+ICMP tunneling (rare, noisy), and volume-only exfiltration (no baseline to judge it by).
+
+Notes:
+
+- Credential **values are never read into a report** — only the fact that a cleartext
+  exchange happened. With `--redact`, finding details (IPs, MACs, domains) are withheld.
+- The link/application pass is a second `tshark` run. If it fails, the performance report
+  still completes and a warning says the security pass ran on IP traffic only.
+- `--no-security` turns all of this off.
 
 ## Paying for a report
 

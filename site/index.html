@@ -4,12 +4,12 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>e3d-netdoctor — Point it at your network. Get told why it's slow.</title>
-    <meta name="description" content="A free CLI that captures live traffic and tells you whether a slowdown is your ISP, your device, or one flaky destination — with its reasoning shown. Card-payable one-shot reports from $5. Built especially for AI agents.">
+    <meta name="description" content="A free CLI that captures live traffic, tells you whether a slowdown is your ISP, your device, or one flaky destination, and flags suspicious traffic (scans, ARP spoofing, cleartext credentials) — with its reasoning shown. Card-payable one-shot reports from $5. Built especially for AI agents.">
     <link rel="canonical" href="https://netdoctor.e3d.ai/">
     <meta property="og:type" content="website">
     <meta property="og:site_name" content="e3d-netdoctor">
     <meta property="og:title" content="e3d-netdoctor — Point it at your network. Get told why it's slow.">
-    <meta property="og:description" content="Free CLI network diagnosis with its reasoning shown, not a black-box score. $5 one-shot reports, card or E3D Token. Point an AI at it and it can run the whole thing itself.">
+    <meta property="og:description" content="Free CLI network diagnosis and security indicators, with reasoning shown, not a black-box score. $5 one-shot reports, card or E3D Token. Point an AI at it and it can run the whole thing itself.">
     <meta property="og:url" content="https://netdoctor.e3d.ai/">
     <meta name="twitter:card" content="summary">
     <meta name="twitter:title" content="e3d-netdoctor">
@@ -431,6 +431,7 @@
         <div class="topbar">
           <div class="brand"><span class="dot"></span> e3d-netdoctor</div>
           <nav>
+            <a href="#security">Security</a>
             <a href="#pricing">Pricing</a>
             <a href="/llms.txt">llms.txt</a>
             <a href="https://github.com/spacepacket1/e3d-netdoctor" target="_blank" rel="noreferrer">GitHub</a>
@@ -445,7 +446,9 @@
             <p class="lead">
               A one-shot, no-UI CLI that captures live traffic and figures out
               whether your slowdown is your ISP, your own device, or one flaky
-              destination — with the reasoning shown, every time.
+              destination — with the reasoning shown, every time. It also
+              flags <a href="#security">suspicious traffic</a>: scans, ARP
+              spoofing, cleartext credentials, weak TLS and more.
             </p>
             <div class="hero-ctas">
               <a class="btn btn-primary" href="#pricing">Buy report credits — from $5</a>
@@ -520,6 +523,88 @@ Requesting e3d payment before capture/analysis...</span>
               <p>Signal confined to one or two destinations while everything else stays clean.</p>
             </div>
           </div>
+        </section>
+
+        <section id="security">
+          <p class="kicker">Network forensics</p>
+          <h2>Slow, or compromised? Same capture, same shown reasoning.</h2>
+          <p class="section-lead">
+            Intrusions often first look like a flaky network. Every
+            <code>report</code> also runs deterministic, rule-based security
+            detectors over the same capture — no AI call, no black-box score —
+            and when something serious turns up, the verdict becomes
+            <strong>Suspicious traffic</strong>, with the performance read kept
+            alongside it. Each finding carries a severity, a confidence, a MITRE
+            ATT&amp;CK technique ID, and the benign explanations too.
+          </p>
+          <div class="verdicts">
+            <div class="verdict-card">
+              <div class="icon">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2l8 3v6c0 5-3.5 9-8 11-4.5-2-8-6-8-11V5z"></path></svg>
+              </div>
+              <h3>On-path attacks</h3>
+              <p>ARP spoofing, rogue DHCP servers, and LLMNR / NBT-NS poisoning — the Responder pattern.</p>
+            </div>
+            <div class="verdict-card">
+              <div class="icon">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="10" rx="2"></rect><path d="M8 11V7a4 4 0 0 1 8 0v4"></path></svg>
+              </div>
+              <h3>Credentials &amp; encryption</h3>
+              <p>Cleartext FTP, Telnet and HTTP logins; SSL 3.0 / TLS 1.0–1.1; expired and self-signed certificates. Secret values are never recorded.</p>
+            </div>
+            <div class="verdict-card">
+              <div class="icon">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"></circle><path d="M21 21l-4.3-4.3"></path></svg>
+              </div>
+              <h3>Recon &amp; lateral movement</h3>
+              <p>Port scans, host sweeps, and one internal host fanning out over SMB, RDP, SSH or WinRM.</p>
+            </div>
+            <div class="verdict-card">
+              <div class="icon">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12h4l3-8 4 16 3-8h6"></path></svg>
+              </div>
+              <h3>Command-and-control leads</h3>
+              <p>Beaconing, DNS-tunneling patterns, and new destinations versus a baseline — flagged <em>low confidence</em> on purpose, because a short capture can't confirm them.</p>
+            </div>
+            <div class="verdict-card">
+              <div class="icon">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16v16H4z"></path><path d="M8 9h8M8 13h8M8 17h5"></path></svg>
+              </div>
+              <h3>Your own threat intel</h3>
+              <p>Bring a text file of bad IPs and domains with <code>--blocklist</code>. Matching is offline and deterministic — no lookups.</p>
+            </div>
+            <div class="verdict-card">
+              <div class="icon">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"></circle><path d="M12 8v4M12 16h.01"></path></svg>
+              </div>
+              <h3>Honest about limits</h3>
+              <p>Indicators worth investigating, not proof of compromise. "No findings" doesn't mean clean — a capture only sees what happened while it ran.</p>
+            </div>
+          </div>
+          <div class="terminal" style="margin-top: 28px;">
+            <div class="terminal-bar">
+              <span class="tl r"></span><span class="tl y"></span><span class="tl g"></span>
+              <span class="title">report capture.pcap --format markdown</span>
+            </div>
+            <pre><span class="c-prompt">$</span> e3d-netdoctor report capture.pcap --format markdown
+
+# Suspicious traffic
+<span class="c-muted">2 high-severity security indicators: ARP spoofing: one IP claimed by
+multiple MACs; Cleartext credentials over FTP.
+Performance read, for context: Likely destination/path-specific.</span>
+
+<span class="c-key">## Security Indicators</span>
+- <span class="c-str">[HIGH] ARP spoofing</span> (High confidence · MITRE ATT&amp;CK T1557.002):
+  192.168.1.1 was announced by 2 different MAC addresses…
+- <span class="c-str">[HIGH] Cleartext credentials over FTP</span> (High · T1040, T1552):
+  <span class="c-muted">credential values are deliberately not recorded</span></pre>
+          </div>
+          <p class="section-lead" style="margin-top: 20px;">
+            Thresholds, MITRE mappings, flags and privacy details:
+            <a href="https://github.com/spacepacket1/e3d-netdoctor/blob/main/docs/security-detectors.md" target="_blank" rel="noreferrer">security detector reference →</a>
+            &nbsp;·&nbsp; Free with <code>report</code>; <code>paid-report</code> includes it too.
+            Only analyze traffic on networks you are authorized to monitor.
+          </p>
         </section>
 
         <section id="agents">
@@ -680,6 +765,8 @@ Requesting e3d payment before capture/analysis...</span>
             <a href="https://github.com/spacepacket1/e3d-netdoctor" target="_blank" rel="noreferrer">GitHub</a>
             &nbsp;·&nbsp;
             <a href="/llms.txt">llms.txt</a>
+            &nbsp;·&nbsp;
+            <a href="https://github.com/spacepacket1/e3d-netdoctor/blob/main/docs/security-detectors.md" target="_blank" rel="noreferrer">Security docs</a>
             &nbsp;·&nbsp;
             <a href="mailto:support@e3d.ai">support@e3d.ai</a>
           </nav>
