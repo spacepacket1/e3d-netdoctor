@@ -1,0 +1,159 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { test } from 'node:test';
+
+import { parsePcapFile } from '../src/e3dPcap.js';
+import { buildStructuredFindings, generateReport } from '../src/reportGeneration.js';
+import { redactSecurityFindings } from '../src/reportRedaction.js';
+import { runCli } from '../src/cli.js';
+import { sanitizeSecurityRecord } from '../src/tsharkSecurityFields.js';
+
+const T0 = 1_700_000_000;
+
+function ipRecord(extra) {
+  return { ethSrc: 'aa:aa:aa:aa:aa:01', ethDst: 'bb:bb:bb:bb:bb:02', frameLen: '60', protocol: 'TCP', ...extra };
+}
+
+const cleartext = [{ ipSrc: '192.168.1.50', ipDst: '192.168.1.9', ftpCommand: 'PASS' }];
+const baseRecords = [
+  ipRecord({ ipSrc: '192.168.1.50', ipDst: '93.184.216.34', tcpSrcPort: '40000', tcpDstPort: '80', tcpSyn: '1', tcpAck: '0', frameTimeEpoch: String(T0) }),
+];
+
+async function parseWith(linkRecords, extra = {}) {
+  return parsePcapFile('/tmp/fake.pcap', {
+    runTshark: async () => baseRecords,
+    runSecurityTshark: async () => linkRecords,
+    ...extra,
+  });
+}
+
+test('parsePcapFile attaches security findings from both passes', async () => {
+  const parsed = await parseWith(cleartext);
+  assert.equal(parsed.diagnostics.security.findings[0].detector, 'cleartext-credentials');
+  assert.equal(parsed.diagnostics.security.summary.suspicious, true);
+});
+
+test('parsePcapFile fails soft: a broken security pass warns but the report still parses', async () => {
+  const parsed = await parseWith([], {
+    runSecurityTshark: async () => { throw new Error("tshark: Some fields aren't valid\nmore"); },
+  });
+  assert.ok(parsed.rows.length > 0);
+  assert.deepEqual(parsed.diagnostics.security.findings, []);
+  assert.ok(parsed.diagnostics.warnings.some((w) => w.includes('link/application pass failed')));
+});
+
+test('security: false skips the detectors entirely', async () => {
+  let called = false;
+  const parsed = await parseWith(cleartext, { security: false, runSecurityTshark: async () => { called = true; return cleartext; } });
+  assert.equal(called, false);
+  assert.equal(parsed.diagnostics.security, null);
+  assert.equal('security' in buildStructuredFindings(parsed), false);
+});
+
+test('a high-severity finding turns the verdict into "Suspicious traffic" and keeps the performance read', async () => {
+  const findings = buildStructuredFindings(await parseWith(cleartext));
+  assert.equal(findings.verdict.headline, 'Suspicious traffic');
+  assert.equal(findings.verdict.confidence, 'High');
+  assert.ok(findings.verdict.performanceVerdict.headline);
+  assert.match(findings.verdict.rationale, /Cleartext credentials over FTP/);
+});
+
+test('low-severity findings are listed but do not change the verdict', async () => {
+  const resolvers = [
+    { ipSrc: '192.168.1.50', ipDst: '8.8.8.8', dnsQryName: 'a.example.com', dnsQryType: '1' },
+    { ipSrc: '192.168.1.50', ipDst: '1.1.1.1', dnsQryName: 'b.example.com', dnsQryType: '1' },
+  ];
+  const findings = buildStructuredFindings(await parseWith(resolvers));
+  assert.notEqual(findings.verdict.headline, 'Suspicious traffic');
+  assert.equal(findings.security.findings.length, 1);
+});
+
+test('markdown and html reports render the security section', async () => {
+  const report = await generateReport(await parseWith(cleartext), { systemDiagnostics: false, forceFallbackNarrative: true });
+  assert.match(report.markdown, /## Security Indicators/);
+  assert.match(report.markdown, /\[HIGH\] Cleartext credentials over FTP/);
+  assert.match(report.markdown, /T1040/);
+  assert.match(report.html, /Security Indicators/);
+});
+
+test('redaction withholds IPs, MACs and rationale from security findings', async () => {
+  const parsed = await parseWith(cleartext);
+  const redacted = redactSecurityFindings(parsed.diagnostics.security);
+  const serialized = JSON.stringify(redacted);
+  assert.ok(!serialized.includes('192.168.1'));
+  assert.equal(redacted.findings[0].detector, 'cleartext-credentials');
+  assert.equal(redacted.findings[0].severity, 'high');
+  assert.equal(redacted.destinationProfile, undefined);
+});
+
+test('sanitizeSecurityRecord keeps credentials out: only presence flags survive', () => {
+  const record = sanitizeSecurityRecord({
+    httpAuthBasic: 'alice:hunter2',
+    telnetData: 'secretkeystrokes',
+    formKeys: 'username|password',
+    ftpCommand: 'pass',
+    tlsHandshakeType: '2|11',
+    tlsCertTimes: '2020-01-01 00:00:00 (UTC)|2021-01-01 00:00:00 (UTC)',
+  });
+  assert.equal(record.httpAuthBasic, '1');
+  assert.equal(record.telnetData, '1');
+  assert.equal(record.httpPasswordField, '1');
+  assert.equal(record.ftpCommand, 'PASS');
+  assert.equal(record.tlsHandshakeType, '2');
+  assert.equal(Number(record.tlsCertNotAfterEpoch), Date.UTC(2021, 0, 1) / 1000);
+  const serialized = JSON.stringify(record);
+  assert.ok(!serialized.includes('hunter2'));
+  assert.ok(!serialized.includes('secretkeystrokes'));
+});
+
+test('non-password form fields are not flagged (e.g. "passenger", "compass")', () => {
+  assert.equal(sanitizeSecurityRecord({ formKeys: 'passenger|compass' }).httpPasswordField, '');
+  assert.equal(sanitizeSecurityRecord({ formKeys: 'user|pwd' }).httpPasswordField, '1');
+});
+
+test('CLI: --blocklist/--baseline/--no-security reach parseFile, and --save-baseline writes a profile', async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'nd-sec-'));
+  const blocklistPath = path.join(dir, 'block.txt');
+  const baselinePath = path.join(dir, 'base.json');
+  const savePath = path.join(dir, 'saved.json');
+  await fs.writeFile(blocklistPath, '203.0.113.99\n');
+  await fs.writeFile(baselinePath, JSON.stringify({ '192.168.1.50': ['1.1.1.1'] }));
+
+  let seenOptions = null;
+  const parseFile = async (file, options) => {
+    seenOptions = options;
+    return { rows: [], diagnostics: { security: { findings: [], summary: {}, destinationProfile: { '192.168.1.50': ['9.9.9.9'] } } } };
+  };
+  const out = [];
+  const stream = { write: (chunk) => out.push(String(chunk)) };
+  const code = await runCli(
+    ['report', 'x.pcap', '--blocklist', blocklistPath, '--baseline', baselinePath, '--save-baseline', savePath],
+    {
+      stdout: stream,
+      stderr: stream,
+      checkTshark: async () => ({ installed: true, version: 'TShark 4.6.0', message: 'tshark detected' }),
+      parseFile,
+      buildReport: async () => ({ findings: {}, narrative: {}, markdown: '', html: '' }),
+    },
+  );
+  assert.equal(code, 0, out.join(''));
+  assert.ok(seenOptions.blocklist.ips.has('203.0.113.99'));
+  assert.deepEqual(seenOptions.baselineProfile, { '192.168.1.50': ['1.1.1.1'] });
+  assert.deepEqual(JSON.parse(await fs.readFile(savePath, 'utf8')), { '192.168.1.50': ['9.9.9.9'] });
+});
+
+test('self-signed detection: identical issuer/subject halves on a lone certificate only', () => {
+  const selfSigned = sanitizeSecurityRecord({ tlsCertLengths: '357', tlsCertNamesUtf8: 'old.example|old.example' });
+  assert.equal(selfSigned.tlsCertSelfSigned, '1');
+  const fullDn = sanitizeSecurityRecord({ tlsCertLengths: '500', tlsCertNamesUtf8: 'Acme|Acme Root|Acme|Acme Root', tlsCertNamesPrintable: 'US|US' });
+  assert.equal(fullDn.tlsCertSelfSigned, '1');
+  const caSigned = sanitizeSecurityRecord({ tlsCertLengths: '500', tlsCertNamesUtf8: 'Acme|Acme CA|Acme|host.example' });
+  assert.equal(caSigned.tlsCertSelfSigned, '');
+  const chain = sanitizeSecurityRecord({ tlsCertLengths: '500|600', tlsCertNamesUtf8: 'a|a' });
+  assert.equal(chain.tlsCertSelfSigned, '');
+  const odd = sanitizeSecurityRecord({ tlsCertLengths: '500', tlsCertNamesUtf8: 'a|b|c' });
+  assert.equal(odd.tlsCertSelfSigned, '');
+  assert.equal(sanitizeSecurityRecord({}).tlsCertSelfSigned, '');
+});

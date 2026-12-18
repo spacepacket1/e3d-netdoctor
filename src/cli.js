@@ -15,7 +15,8 @@ import { sendReportEmail } from './emailDelivery.js';
 import { generateAndDeliverReport } from './deliveryOrchestration.js';
 import { runPaidReportRequest, wrapPostPaymentFailure } from './paidReportFlow.js';
 import { NETDOCTOR_REPORT_PRICE_CREDITS } from './paymentGate.js';
-import { anonymizeLocalIdentifiers } from './reportRedaction.js';
+import { anonymizeLocalIdentifiers, redactSecurityFindings } from './reportRedaction.js';
+import { parseBlocklist } from './securityDetectors.js';
 import { createPngFromHtml } from './screenshotExport.js';
 import { E3DMintClient } from './e3dMintClient.js';
 import { resolveMintViaWallet } from './walletMintFlow.js';
@@ -42,6 +43,13 @@ function usage() {
     '                        file; --to emails it (always as HTML, --pdf attaches a PDF) via the',
     '                        NETDOCTOR_SMTP_* env vars. --output/--to can combine; using either prints',
     '                        a JSON summary instead of the raw content.',
+    '                        Security flags: [--blocklist file] [--baseline file] [--save-baseline file] [--no-security].',
+        '                        Security: also runs the detectors (scans, beaconing, DNS tunneling, ARP/DHCP',
+    '                        spoofing, cleartext credentials, weak TLS, LLMNR poisoning, ...) and adds a',
+    '                        "Suspicious traffic" verdict on high-severity findings. --blocklist takes a',
+    '                        text file of IPs/domains; --save-baseline writes this capture\'s per-device',
+    '                        destinations and --baseline compares a later capture to it; --no-security',
+    '                        skips them. With --redact, finding details are withheld.',
     '  deliver <pcap> <to> [--pdf] [--no-system-diagnostics] [--speed-test]  Generate and email a netdoctor report after analysis completes.',
     `  paid-report [--pcap file | --interface iface] [--duration s] [--format json|markdown|html]`,
     `                [--output file] [--to email] [--pdf] [--request-id id] [--no-system-diagnostics] [--speed-test] [--redact]`,
@@ -104,7 +112,11 @@ function applyRedaction(parsed, redact) {
   return {
     ...parsed,
     rows: anonymizeLocalIdentifiers(parsed.rows),
-    diagnostics: { ...parsed.diagnostics, filePath: null },
+    diagnostics: {
+      ...parsed.diagnostics,
+      filePath: null,
+      security: redactSecurityFindings(parsed.diagnostics?.security),
+    },
   };
 }
 
@@ -316,6 +328,20 @@ async function runCapture(args, { stdout, stderr, checkTshark, captureLive }) {
 
 const VALID_REPORT_FORMATS = ['json', 'markdown', 'html'];
 
+async function buildSecurityParseOptions({ noSecurity, blocklistPath, baselinePath }) {
+  const parseOptions = {};
+  if (noSecurity) parseOptions.security = false;
+  if (blocklistPath) parseOptions.blocklist = parseBlocklist(await fs.readFile(path.resolve(blocklistPath), 'utf8'));
+  if (baselinePath) {
+    try {
+      parseOptions.baselineProfile = JSON.parse(await fs.readFile(path.resolve(baselinePath), 'utf8'));
+    } catch (error) {
+      throw new Error(`--baseline could not be read as JSON (create one with --save-baseline): ${error.message}`);
+    }
+  }
+  return Object.keys(parseOptions).length ? parseOptions : null;
+}
+
 function parseReportArgs(args) {
   const [filePath, ...flags] = args;
   const parsed = {
@@ -327,6 +353,10 @@ function parseReportArgs(args) {
     noSystemDiagnostics: false,
     speedTest: false,
     redact: false,
+    noSecurity: false,
+    blocklistPath: null,
+    baselinePath: null,
+    saveBaselinePath: null,
   };
 
   for (let i = 0; i < flags.length; i += 1) {
@@ -366,6 +396,25 @@ function parseReportArgs(args) {
       parsed.redact = true;
       continue;
     }
+    if (flag === '--no-security') {
+      parsed.noSecurity = true;
+      continue;
+    }
+    if (flag === '--blocklist') {
+      parsed.blocklistPath = takeFlagValue(flags, i, flag);
+      i += 1;
+      continue;
+    }
+    if (flag === '--baseline') {
+      parsed.baselinePath = takeFlagValue(flags, i, flag);
+      i += 1;
+      continue;
+    }
+    if (flag === '--save-baseline') {
+      parsed.saveBaselinePath = takeFlagValue(flags, i, flag);
+      i += 1;
+      continue;
+    }
     throw new Error(`Unknown report option: ${flag}`);
   }
 
@@ -390,7 +439,12 @@ async function runReport(args, { stdout, stderr, checkTshark, parseFile, buildRe
   if (preflightCode !== 0) return preflightCode;
 
   const resolvedPath = path.resolve(options.filePath);
-  const parsed = applyRedaction(await parseFile(resolvedPath), options.redact);
+  const parseOptions = await buildSecurityParseOptions(options);
+  const rawParsed = parseOptions ? await parseFile(resolvedPath, parseOptions) : await parseFile(resolvedPath);
+  if (options.saveBaselinePath && rawParsed.diagnostics?.security?.destinationProfile) {
+    await fs.writeFile(path.resolve(options.saveBaselinePath), JSON.stringify(rawParsed.diagnostics.security.destinationProfile, null, 2), 'utf8');
+  }
+  const parsed = applyRedaction(rawParsed, options.redact);
   const report = await buildReport(parsed, buildReportOptions(options, { forceFallbackNarrative: true }));
   const content = selectReportContent(report, options.format, options.redact);
 

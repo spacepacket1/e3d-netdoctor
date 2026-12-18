@@ -38,3 +38,29 @@ export function anonymizeLocalIdentifiers(rows) {
     return next;
   });
 }
+
+// Security findings carry local IPs, MACs, hostnames and domains in their
+// rationale/evidence. A redacted report may be shared or minted publicly, so
+// keep only what is safe: which detector fired, how severe, how sure, MITRE IDs.
+export function redactSecurityFindings(security) {
+  if (!security || !Array.isArray(security.findings)) return security;
+  const counters = new Map();
+  return {
+    ...security,
+    findings: security.findings.map((finding) => {
+      const n = (counters.get(finding.detector) || 0) + 1;
+      counters.set(finding.detector, n);
+      return {
+        id: `${finding.detector}#${n}`,
+        detector: finding.detector,
+        title: finding.title,
+        severity: finding.severity,
+        confidence: finding.confidence,
+        mitre: finding.mitre || [],
+        rationale: 'Details withheld because this report was generated with --redact.',
+        evidence: {},
+      };
+    }),
+    destinationProfile: undefined,
+  };
+}

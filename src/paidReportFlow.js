@@ -13,14 +13,18 @@ import {
   resolveCreditKeyViaWallet,
 } from './walletPaymentFlow.js';
 import { resolveCreditKeyViaCard } from './cardPaymentFlow.js';
-import { anonymizeLocalIdentifiers } from './reportRedaction.js';
+import { anonymizeLocalIdentifiers, redactSecurityFindings } from './reportRedaction.js';
 
 function applyRedaction(parsed, redact) {
   if (!redact) return parsed;
   return {
     ...parsed,
     rows: anonymizeLocalIdentifiers(parsed.rows),
-    diagnostics: { ...parsed.diagnostics, filePath: null },
+    diagnostics: {
+      ...parsed.diagnostics,
+      filePath: null,
+      security: redactSecurityFindings(parsed.diagnostics?.security),
+    },
   };
 }
 

@@ -9,6 +9,8 @@ import {
   runTsharkPacketFieldsWithMetadata,
 } from './tsharkExtendedFields.js';
 import { scoreVerdict } from './verdictScoring.js';
+import { detectSecurityFindings } from './securityDetectors.js';
+import { runTsharkSecurityFields } from './tsharkSecurityFields.js';
 
 export { checkTsharkInstalled } from './vendor/tsharkCheck.js';
 export {
@@ -292,12 +294,31 @@ export async function parsePcapFile(filePath, opts = {}) {
   const warnings = [...diagnostics.warnings];
   if (tsharkResult.warnings?.length) warnings.push(...tsharkResult.warnings);
 
+  let security = null;
+  if (opts.security !== false) {
+    let linkRecords = [];
+    try {
+      linkRecords = await (opts.runSecurityTshark || runTsharkSecurityFields)(filePath, opts);
+    } catch (error) {
+      // Never let the optional security pass break the performance report.
+      warnings.push(`Security detectors ran on IP traffic only; the link/application pass failed: ${String(error?.message || error).split('\n')[0]}`);
+    }
+    security = detectSecurityFindings({
+      ipRecords: tsharkResult.records,
+      linkRecords,
+      blocklist: opts.blocklist || null,
+      baselineProfile: opts.baselineProfile || null,
+      options: opts.securityOptions || {},
+    });
+  }
+
   return {
     parser: 'tshark',
     rows,
     diagnostics: {
       ...diagnostics,
       warnings,
+      security,
       filePath,
       parserStatus: {
         ok: true,

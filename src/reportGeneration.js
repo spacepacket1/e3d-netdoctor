@@ -338,6 +338,63 @@ function buildChattyDevices(rows) {
   };
 }
 
+function buildSecuritySection(rawSecurity) {
+  if (!rawSecurity || !Array.isArray(rawSecurity.findings)) return null;
+  const findings = rawSecurity.findings;
+  const high = findings.filter((finding) => finding.severity === 'high');
+  const confidenceRank = { High: 3, Medium: 2, Low: 1 };
+  const topConfidence = high.reduce(
+    (best, finding) => (confidenceRank[finding.confidence] > confidenceRank[best] ? finding.confidence : best),
+    'Low',
+  );
+  return {
+    suspicious: high.length > 0,
+    topConfidence,
+    headlineRationale: high.length > 0
+      ? `${high.length} high-severity security indicator${high.length === 1 ? '' : 's'}: ${high.slice(0, 3).map((finding) => finding.title).join('; ')}${high.length > 3 ? '; ...' : ''}.`
+      : '',
+    counts: rawSecurity.summary?.bySeverity || { high: 0, medium: 0, low: 0 },
+    findings,
+    note: 'Indicators worth investigating, not proof of compromise. Detectors are rule-based and run on a short capture; each finding states what it saw and what else could explain it.',
+  };
+}
+
+function renderSecurityMarkdown(security) {
+  if (!security) return '';
+  const lines = ['## Security Indicators', '', security.note, ''];
+  if (security.findings.length === 0) {
+    lines.push('No security indicators were found by the enabled detectors in this capture. That is not proof the network is clean; a short capture only sees what happened during it.');
+    return lines.join('\n');
+  }
+  for (const finding of security.findings) {
+    const mitre = finding.mitre?.length ? ` · MITRE ATT&CK ${finding.mitre.join(', ')}` : '';
+    lines.push(`- **[${String(finding.severity).toUpperCase()}] ${finding.title}** (${finding.confidence} confidence${mitre}): ${finding.rationale}`);
+  }
+  return lines.join('\n');
+}
+
+function renderSecurityHtml(security) {
+  if (!security) return '';
+  const colors = { high: '#b91c1c', medium: '#b45309', low: '#475569' };
+  const rows = security.findings.map((finding) => {
+    const mitre = finding.mitre?.length ? ` · MITRE ATT&amp;CK ${escapeHtml(finding.mitre.join(', '))}` : '';
+    return [
+      '<p style="margin:0 0 10px 0;font-size:14px;line-height:22px;color:#1e293b;">',
+      `<strong style="color:${colors[finding.severity] || '#475569'};">[${escapeHtml(String(finding.severity).toUpperCase())}] ${escapeHtml(finding.title)}</strong> `,
+      `<span style="color:#64748b;">(${escapeHtml(finding.confidence)} confidence${mitre})</span><br>`,
+      `${escapeHtml(finding.rationale)}`,
+      '</p>',
+    ].join('');
+  }).join('');
+  return [
+    '<tr><td style="padding:24px 32px 0 32px;">',
+    '<h2 style="margin:0 0 8px 0;font-size:20px;line-height:28px;color:#0f172a;">Security Indicators</h2>',
+    `<p style="margin:0 0 12px 0;font-size:13px;line-height:20px;color:#64748b;">${escapeHtml(security.note)}</p>`,
+    rows || '<p style="margin:0;font-size:14px;line-height:22px;color:#475569;">No security indicators were found by the enabled detectors in this capture. That is not proof the network is clean; a short capture only sees what happened during it.</p>',
+    '</td></tr>',
+  ].join('');
+}
+
 export function buildStructuredFindings(parsedCapture, options = {}) {
   const rows = Array.isArray(parsedCapture?.rows) ? parsedCapture.rows : [];
   const diagnostics = parsedCapture?.diagnostics || {};
@@ -347,6 +404,23 @@ export function buildStructuredFindings(parsedCapture, options = {}) {
   const dnsSlowness = buildDnsSummary(rows, options);
   const broadcastNoise = buildBroadcastNoise(rows);
   const chattyDevices = buildChattyDevices(rows);
+
+  const security = buildSecuritySection(diagnostics.security);
+  const performanceVerdict = {
+    headline: toText(diagnostics?.verdict?.verdict) || 'Likely destination/path-specific',
+    confidence: toText(diagnostics?.verdict?.confidence) || 'Low',
+    rationale: toText(diagnostics?.verdict?.rationale) || 'Confidence: Low - verdict data unavailable.',
+    summary: diagnostics?.verdict?.summary || {},
+  };
+  const verdict = security?.suspicious
+    ? {
+      headline: 'Suspicious traffic',
+      confidence: security.topConfidence,
+      rationale: `${security.headlineRationale} Performance read, for context: ${performanceVerdict.headline} (${performanceVerdict.confidence} confidence).`,
+      summary: performanceVerdict.summary,
+      performanceVerdict,
+    }
+    : performanceVerdict;
 
   return {
     generatedAt: options.generatedAt || new Date().toISOString(),
@@ -358,12 +432,8 @@ export function buildStructuredFindings(parsedCapture, options = {}) {
       parserStatus: diagnostics.parserStatus || null,
       protocolBreakdown: Array.isArray(diagnostics.protocolBreakdown) ? diagnostics.protocolBreakdown : [],
     },
-    verdict: {
-      headline: toText(diagnostics?.verdict?.verdict) || 'Likely destination/path-specific',
-      confidence: toText(diagnostics?.verdict?.confidence) || 'Low',
-      rationale: toText(diagnostics?.verdict?.rationale) || 'Confidence: Low - verdict data unavailable.',
-      summary: diagnostics?.verdict?.summary || {},
-    },
+    verdict,
+    ...(security ? { security } : {}),
     bandwidthHogs,
     tcpHealth,
     rttOutliers,
@@ -380,6 +450,7 @@ export function buildNarrativePrompt(findings) {
     'Do not invent causes, vendors, or remediation beyond what the evidence supports.',
     'If a metric is unavailable, say that directly instead of guessing.',
     'Do not mention raw packets, packet payloads, or claim packet inspection beyond the provided summary.',
+    'If the payload has a "security" object, mention its high-severity findings in the executive summary, state their confidence, and never present them as proof of compromise.',
     'Return valid JSON with this shape only:',
     '{"executiveSummary":["3 to 5 bullets"],"sections":{"overview":"...","bandwidthHogs":"...","tcpHealth":"...","rttOutliers":"...","dnsSlowness":"...","broadcastNoise":"...","chattyDevices":"...","systemDiagnostics":"..."}}',
     '',
@@ -904,6 +975,7 @@ export function renderReportHtml({ findings, narrative }) {
       `<ul style="margin:0;padding-left:20px;font-size:14px;line-height:22px;color:#475569;">${protocolRows}</ul>`,
       warningsHtml,
     ].join('')),
+    renderSecurityHtml(findings.security),
     renderSection('Bandwidth Hogs', narrative.sections.bandwidthHogs, bandwidthTable),
     renderSection('TCP Health', narrative.sections.tcpHealth, [
       '<p style="margin:0 0 12px 0;font-size:14px;line-height:22px;color:#475569;">',
@@ -1108,6 +1180,8 @@ export function renderReportMarkdown({ findings, narrative }) {
       protocolLines,
       warningsMarkdown,
     ].join('\n')),
+    '',
+    renderSecurityMarkdown(findings.security),
     '',
     renderMarkdownSection('Bandwidth Hogs', narrative.sections.bandwidthHogs, bandwidthTable),
     '',
