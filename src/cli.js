@@ -36,7 +36,7 @@ function usage() {
     '  preflight             Check whether tshark is installed locally.',
     '  smoke <file.pcap>     Run tshark preflight, parse a sample capture, and print rows/diagnostics.',
     `  capture [iface] [s]   Run a live tshark capture on an authorized network (default ${DEFAULT_CAPTURE_DURATION_SECONDS}s).`,
-    '  report <pcap> [--format json|markdown|html] [--output file] [--to email] [--pdf] [--no-system-diagnostics] [--speed-test] [--redact]',
+    '  report <pcap> [--format json|markdown|html] [--output file] [--to email] [--pdf] [--no-system-diagnostics] [--speed-test] [--redact] [--narrative]',
     '                        Generate a netdoctor report from a capture. Defaults to printing',
     '                        {findings, narrative} JSON to stdout (agent-friendly); --format markdown',
     '                        or html prints that instead. --output writes the selected format to a',
@@ -50,6 +50,9 @@ function usage() {
     '                        text file of IPs/domains; --save-baseline writes this capture\'s per-device',
     '                        destinations and --baseline compares a later capture to it; --no-security',
     '                        skips them. With --redact, finding details are withheld.',
+    '                        --narrative writes the summary with an AI model using YOUR key',
+    '                        (ANTHROPIC_API_KEY, else OPENAI_API_KEY); free, no e3d credits. Sends the',
+    '                        findings summary, not packets; combine with --redact. Falls back to the template on error.',
     '  deliver <pcap> <to> [--pdf] [--no-system-diagnostics] [--speed-test]  Generate and email a netdoctor report after analysis completes.',
     `  paid-report [--pcap file | --interface iface] [--duration s] [--format json|markdown|html]`,
     `                [--output file] [--to email] [--pdf] [--request-id id] [--no-system-diagnostics] [--speed-test] [--redact]`,
@@ -354,6 +357,7 @@ function parseReportArgs(args) {
     speedTest: false,
     redact: false,
     noSecurity: false,
+    narrative: false,
     blocklistPath: null,
     baselinePath: null,
     saveBaselinePath: null,
@@ -394,6 +398,10 @@ function parseReportArgs(args) {
     }
     if (flag === '--redact') {
       parsed.redact = true;
+      continue;
+    }
+    if (flag === '--narrative') {
+      parsed.narrative = true;
       continue;
     }
     if (flag === '--no-security') {
@@ -445,7 +453,18 @@ async function runReport(args, { stdout, stderr, checkTshark, parseFile, buildRe
     await fs.writeFile(path.resolve(options.saveBaselinePath), JSON.stringify(rawParsed.diagnostics.security.destinationProfile, null, 2), 'utf8');
   }
   const parsed = applyRedaction(rawParsed, options.redact);
-  const report = await buildReport(parsed, buildReportOptions(options, { forceFallbackNarrative: true }));
+  if (options.narrative) {
+    const provider = process.env.ANTHROPIC_API_KEY ? 'Anthropic' : (process.env.OPENAI_API_KEY ? 'OpenAI' : null);
+    if (!provider) {
+      writeLine(stderr, '--narrative needs your own key: set ANTHROPIC_API_KEY or OPENAI_API_KEY (nothing is sent to e3d, and no credits are used).');
+      return 1;
+    }
+    writeLine(stderr, `--narrative: sending the structured findings summary (not raw packets${options.redact ? '; redacted' : ''}) to ${provider} using your key.${options.redact ? '' : ' Add --redact to strip IPs/MACs first.'}`);
+  }
+  const report = await buildReport(parsed, buildReportOptions(options, { forceFallbackNarrative: !options.narrative }));
+  if (options.narrative && report.narrative.source === 'fallback') {
+    writeLine(stderr, `--narrative: AI narrative failed, used the template instead${report.narrative.warning ? ` (${report.narrative.warning})` : ''}.`);
+  }
   const content = selectReportContent(report, options.format, options.redact);
 
   let resolvedOutput = null;

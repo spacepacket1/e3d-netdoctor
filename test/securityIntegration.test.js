@@ -157,3 +157,53 @@ test('self-signed detection: identical issuer/subject halves on a lone certifica
   assert.equal(odd.tlsCertSelfSigned, '');
   assert.equal(sanitizeSecurityRecord({}).tlsCertSelfSigned, '');
 });
+
+async function runReportCli(extraArgs, env) {
+  const saved = { a: process.env.ANTHROPIC_API_KEY, o: process.env.OPENAI_API_KEY };
+  delete process.env.ANTHROPIC_API_KEY;
+  delete process.env.OPENAI_API_KEY;
+  Object.assign(process.env, env);
+  const out = [];
+  const err = [];
+  let reportOptions = null;
+  try {
+    const code = await runCli(['report', 'x.pcap', ...extraArgs], {
+      stdout: { write: (c) => out.push(String(c)) },
+      stderr: { write: (c) => err.push(String(c)) },
+      checkTshark: async () => ({ installed: true, version: 'TShark 4.6.0', message: 'tshark detected' }),
+      parseFile: async () => ({ rows: [], diagnostics: {} }),
+      buildReport: async (_parsed, options) => {
+        reportOptions = options;
+        return { findings: {}, narrative: { source: 'fallback', warning: 'boom' }, markdown: '', html: '' };
+      },
+    });
+    return { code, err: err.join(''), reportOptions };
+  } finally {
+    for (const [k, v] of [['ANTHROPIC_API_KEY', saved.a], ['OPENAI_API_KEY', saved.o]]) {
+      if (v === undefined) delete process.env[k]; else process.env[k] = v;
+    }
+  }
+}
+
+test('CLI: report without --narrative never uses AI, even with a key set', async () => {
+  const r = await runReportCli([], { ANTHROPIC_API_KEY: 'sk-test' });
+  assert.equal(r.code, 0);
+  assert.equal(r.reportOptions.forceFallbackNarrative, true);
+});
+
+test('CLI: --narrative without a key fails clearly and does not build a report', async () => {
+  const r = await runReportCli(['--narrative'], {});
+  assert.equal(r.code, 1);
+  assert.match(r.err, /ANTHROPIC_API_KEY or OPENAI_API_KEY/);
+  assert.equal(r.reportOptions, null);
+});
+
+test('CLI: --narrative with a key enables AI, discloses it, and reports fallback', async () => {
+  const r = await runReportCli(['--narrative'], { OPENAI_API_KEY: 'sk-test' });
+  assert.equal(r.code, 0);
+  assert.ok(!r.reportOptions.forceFallbackNarrative);
+  assert.ok(!r.reportOptions.hostedNarrative, 'must never use the paid hosted narrative');
+  assert.match(r.err, /OpenAI/);
+  assert.match(r.err, /--redact/);
+  assert.match(r.err, /failed, used the template instead \(boom\)/);
+});
