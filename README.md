@@ -133,6 +133,8 @@ compromise* — a 30-second capture only sees what happened during it.
 
 Full reference — thresholds, MITRE mappings, flags, privacy: [`docs/security-detectors.md`](docs/security-detectors.md).
 
+See what a report looks like: the [sample report](https://netdoctor.e3d.ai/sample-report.html) is built from a synthetic, simulated-attack capture (`fixtures/demo-attack.pcap`); regenerate it with `npm run build:sample`.
+
 Deliberately not built: JA3/SNI-mismatch scoring (needs a feed, brittle under TLS 1.3),
 ICMP tunneling (rare, noisy), and volume-only exfiltration (no baseline to judge it by).
 

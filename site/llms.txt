@@ -51,6 +51,7 @@ quote the `confidence` and `rationale` when reporting them. Credential values ar
 never recorded, and `--redact` withholds finding details (addresses, domains).
 Only analyze traffic on networks you are authorized to monitor. Reference:
 https://github.com/spacepacket1/e3d-netdoctor/blob/main/docs/security-detectors.md
+Sample report (synthetic demo capture, all 12 detectors firing): https://netdoctor.e3d.ai/sample-report.html
 
 ## One-shot paid diagnosis, safe to run unattended
 
