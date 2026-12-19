@@ -16,6 +16,7 @@
   "scripts": {
     "dev": "node --watch ./bin/e3d-netdoctor.js preflight",
     "build": "node ./scripts/build.js",
+    "build:sample": "node ./scripts/build-sample-report.js",
     "test": "node --test",
     "test:server": "node --test",
     "preflight": "node ./bin/e3d-netdoctor.js preflight",
