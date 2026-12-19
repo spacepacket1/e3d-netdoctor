@@ -98,6 +98,7 @@ All on `e3d-netdoctor report <pcap>`:
 | Flag | Effect |
 |---|---|
 | `--blocklist <file>` | Text file, one IP or domain per line (`#` comments; `*.example.com` and `example.com` both match subdomains). Deterministic — no network lookups |
+| `--narrative` | Write the report summary with an AI model using your own `ANTHROPIC_API_KEY` (or `OPENAI_API_KEY`). Free, no e3d credits. Sends the structured findings summary (not raw packets); combine with `--redact`. Errors out if no key is set; falls back to the template if the provider call fails |
 | `--save-baseline <file>` | Write this capture's per-device external destinations as JSON |
 | `--baseline <file>` | Compare this capture to a saved baseline; only devices present in the baseline are compared |
 | `--no-security` | Skip the detectors (and the second `tshark` pass) entirely |

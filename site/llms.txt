@@ -21,7 +21,10 @@ call an agent has to trust blindly: always one of `Likely Upstream/ISP`,
 when the security detectors find something high-severity), always with a quotable
 rationale ("7 of 8 destinations affected, spanning 3 providers"). It never
 answers "inconclusive." The free `narrative` is a deterministic template
-stitched from the same findings — no AI call, ever, even with an API key set.
+stitched from the same findings — no AI call unless you pass `--narrative`, which
+writes the summary with your own `ANTHROPIC_API_KEY` (or `OPENAI_API_KEY`) at no
+cost and no e3d credits. It sends only the structured findings summary, never raw
+packets; add `--redact` to strip IPs/MACs first. No key set: it exits with an error.
 
 ## Security indicators (free, same `report` command)
 

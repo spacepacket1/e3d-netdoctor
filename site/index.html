@@ -716,8 +716,12 @@ Performance read, for context: Likely destination/path-specific.</span>
             adds is a real AI-written analysis of <em>your</em> findings (Claude
             or OpenAI, using your own key if you have one, e3d's otherwise),
             in one non-interactive call with a payment receipt attached — the
-            free path always gets the plain-template writeup above, even if
-            you happen to have an API key configured.
+            free path gets the plain-template writeup above unless you pass
+            <code>report --narrative</code>, which writes the summary with
+            <em>your own</em> Anthropic or OpenAI key (<code>ANTHROPIC_API_KEY</code>
+            / <code>OPENAI_API_KEY</code>) at no cost and no e3d credits. Only
+            the structured findings go to the provider, never raw packets; add
+            <code>--redact</code> to strip IPs and MACs first.
           </p>
           <div class="packs" id="packs">
             <div class="pack free">
@@ -725,7 +729,7 @@ Performance read, for context: Likely destination/path-specific.</span>
               <div class="name">Capture &amp; Report</div>
               <div class="price">$0</div>
               <div class="per-report">runs on your machine</div>
-              <div class="desc">The full pipeline — capture, deterministic verdict, template-written report — runs free, forever, on your own hardware. <code>paid-report</code> adds a real AI-written analysis and a one-call, non-interactive flow.</div>
+              <div class="desc">The full pipeline — capture, deterministic verdict, template-written report — runs free, forever, on your own hardware. Add <code>--narrative</code> with your own Anthropic/OpenAI key for an AI-written summary, free. <code>paid-report</code> adds the AI analysis without needing a key, plus a one-call, non-interactive flow.</div>
               <a class="cta-link" href="https://github.com/spacepacket1/e3d-netdoctor#quickstart" target="_blank" rel="noreferrer">Get started free →</a>
             </div>
             <div class="pack">
