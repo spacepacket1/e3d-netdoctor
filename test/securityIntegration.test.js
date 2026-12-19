@@ -207,3 +207,34 @@ test('CLI: --narrative with a key enables AI, discloses it, and reports fallback
   assert.match(r.err, /--redact/);
   assert.match(r.err, /failed, used the template instead \(boom\)/);
 });
+
+test('report --redact leaks no MAC address or local IP in any format, including gateway MACs beside remote addresses', async () => {
+  const gw = 'aa:aa:aa:aa:aa:01';
+  const host = 'aa:aa:aa:aa:aa:50';
+  const row = (over) => ({
+    Group: 'Group1', 'Client Port': '40000', 'Server Port': '443', 'Client Bytes': 500, 'Server Bytes': 500,
+    Packets: 6, Protocol: 'tcp', 'TCP Retransmissions': 0, 'TCP Duplicate ACKs': 0, 'TCP Out-of-Order': 0,
+    'TCP Zero-Window Stalls': 0, 'TCP RTT Samples': 0, 'DNS Response Samples': 0, ...over,
+  });
+  const rows = [
+    row({ 'Client Addr': '192.168.1.50', 'Client MAC': host, 'Server Addr': '8.8.8.8', 'Server MAC': gw }),
+    // DNS reply seen from the remote side: gateway MAC sits next to a public address, and
+    // both ends are non-local so this row used to become a "chatty device" named by the MAC.
+    row({ 'Client Addr': '1.1.1.1', 'Client MAC': gw, 'Server Addr': '8.8.4.4', 'Server MAC': gw, Protocol: 'udp' }),
+    row({ 'Client Addr': '1.1.1.1', 'Client MAC': gw, 'Server Addr': '192.168.1.50', 'Server MAC': host }),
+    row({ 'Client Addr': '192.168.1.1', 'Client MAC': gw, 'Server Addr': '203.0.113.9', 'Server MAC': gw }),
+  ];
+  for (const format of ['json', 'markdown', 'html']) {
+    const out = [];
+    const code = await runCli(['report', 'x.pcap', '--redact', '--no-system-diagnostics', '--format', format], {
+      stdout: { write: (c) => out.push(String(c)) },
+      stderr: { write: (c) => out.push(String(c)) },
+      checkTshark: async () => ({ installed: true, version: 'TShark 4.6.0', message: 'tshark detected' }),
+      parseFile: async () => ({ rows, diagnostics: {} }),
+    });
+    assert.equal(code, 0, out.join(''));
+    const text = out.join('');
+    assert.ok(!/([0-9a-f]{2}:){5}[0-9a-f]{2}/i.test(text), `${format}: a MAC address survived --redact`);
+    assert.ok(!text.includes('192.168.1.'), `${format}: a local IP survived --redact`);
+  }
+});
